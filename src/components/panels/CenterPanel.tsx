@@ -2,23 +2,83 @@
 
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { TransactionScenario, SimulationResult, GameMode } from "@/lib/types";
-import { BrainCircuit, ShieldAlert, ShieldCheck, CheckCircle2, AlertTriangle, AlertOctagon, Zap, Terminal, MapPin, Network, Radar as RadarIcon, ScrollText, Smartphone } from "lucide-react";
+import {
+  TransactionScenario,
+  SimulationResult,
+  GameMode,
+  EngineMode,
+  MLPredictionResponse,
+  MLMetricsResponse,
+  MLTransactionInput,
+} from "@/lib/types";
+import {
+  BrainCircuit,
+  ShieldAlert,
+  ShieldCheck,
+  CheckCircle2,
+  AlertTriangle,
+  AlertOctagon,
+  Zap,
+  Terminal,
+  MapPin,
+  Network,
+  Radar as RadarIcon,
+  ScrollText,
+  Smartphone,
+  BarChart3,
+  WifiOff,
+  Info,
+} from "lucide-react";
 import { clsx } from "clsx";
-import { Radar, RadarChart, PolarGrid, PolarAngleAxis, PolarRadiusAxis, ResponsiveContainer } from "recharts";
+import {
+  Radar,
+  RadarChart,
+  PolarGrid,
+  PolarAngleAxis,
+  PolarRadiusAxis,
+  ResponsiveContainer,
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  Tooltip,
+  CartesianGrid,
+} from "recharts";
 
 interface CenterPanelProps {
+  engineMode: EngineMode;
   isSimulating: boolean;
   scenario: TransactionScenario;
   result: SimulationResult | null;
   gameMode: GameMode;
+  mlInput: MLTransactionInput;
+  mlResult: MLPredictionResponse | null;
+  mlError: string | null;
+  mlMetrics: MLMetricsResponse | null;
+  mlMetricsError: string | null;
 }
 
 type TabKey = "overview" | "radar" | "geo" | "graph";
+type MlTabKey = "prediction" | "metrics";
 
-export function CenterPanel({ isSimulating, scenario, result, gameMode }: CenterPanelProps) {
-  const isFraud = result?.level === "FRAUD";
+export function CenterPanel({
+  engineMode,
+  isSimulating,
+  scenario,
+  result,
+  gameMode,
+  mlInput,
+  mlResult,
+  mlError,
+  mlMetrics,
+  mlMetricsError,
+}: CenterPanelProps) {
+  const isFraud =
+    engineMode === "ML_PREDICTION"
+      ? mlResult?.risk_level === "HIGH"
+      : result?.level === "FRAUD";
   const [activeTab, setActiveTab] = useState<TabKey>("overview");
+  const [mlTab, setMlTab] = useState<MlTabKey>("prediction");
   const [otpBypassed, setOtpBypassed] = useState(false);
 
   useEffect(() => {
@@ -47,10 +107,21 @@ export function CenterPanel({ isSimulating, scenario, result, gameMode }: Center
       <div className="flex justify-between items-center mb-6 border-b border-border/50 pb-4 shrink-0">
         <div>
           <h2 className="text-xl md:text-2xl font-bold flex items-center gap-3 text-white">
-            <BrainCircuit className="w-5 h-5 md:w-6 md:h-6 text-primary" />
-            AI Simulation Engine
+            <BrainCircuit
+              className={clsx(
+                "w-5 h-5 md:w-6 md:h-6",
+                engineMode === "ML_PREDICTION" ? "text-emerald-400" : "text-primary"
+              )}
+            />
+            {engineMode === "ML_PREDICTION"
+              ? "ML Fraud Prediction Engine"
+              : "AI Simulation Engine"}
           </h2>
-          <p className="text-xs md:text-sm text-zinc-400 mt-1">Real-time fraud detection reasoning context</p>
+          <p className="text-xs md:text-sm text-zinc-400 mt-1">
+            {engineMode === "ML_PREDICTION"
+              ? "FastAPI + Scikit-learn Logistic Regression (PaySim synthetic dataset)"
+              : "Real-time fraud detection reasoning context"}
+          </p>
         </div>
         {isSimulating && (
           <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-primary/10 border border-primary/20">
@@ -60,6 +131,19 @@ export function CenterPanel({ isSimulating, scenario, result, gameMode }: Center
         )}
       </div>
 
+      {engineMode === "ML_PREDICTION" ? (
+        <MlCenterView
+          isSimulating={isSimulating}
+          mlInput={mlInput}
+          mlResult={mlResult}
+          mlError={mlError}
+          mlMetrics={mlMetrics}
+          mlMetricsError={mlMetricsError}
+          mlTab={mlTab}
+          setMlTab={setMlTab}
+        />
+      ) : (
+        <>
       {!isSimulating && !result && (
         <div className="flex-1 flex flex-col items-center justify-center text-center p-8">
           <div className="w-24 h-24 mb-6 rounded-full bg-zinc-900 border border-zinc-800 flex items-center justify-center animate-pulse">
@@ -199,6 +283,8 @@ export function CenterPanel({ isSimulating, scenario, result, gameMode }: Center
           </AnimatePresence>
 
         </div>
+      )}
+        </>
       )}
     </motion.div>
   );
@@ -607,4 +693,317 @@ function EntityRiskGraph({ result, isSimulating, scenario }: { result: Simulatio
          </motion.div>
       </div>
    );
+}
+
+function MlCenterView({
+  isSimulating,
+  mlInput,
+  mlResult,
+  mlError,
+  mlMetrics,
+  mlMetricsError,
+  mlTab,
+  setMlTab,
+}: {
+  isSimulating: boolean;
+  mlInput: MLTransactionInput;
+  mlResult: MLPredictionResponse | null;
+  mlError: string | null;
+  mlMetrics: MLMetricsResponse | null;
+  mlMetricsError: string | null;
+  mlTab: MlTabKey;
+  setMlTab: (tab: MlTabKey) => void;
+}) {
+  const scorePercent = mlResult ? Math.round(mlResult.fraud_score * 100) : 0;
+  const isLow = mlResult?.risk_level === "LOW";
+  const isMedium = mlResult?.risk_level === "MEDIUM";
+
+  return (
+    <div className="flex flex-col gap-6 flex-1">
+      {/* Navigation Tabs for ML Mode */}
+      <div className="flex items-center gap-2 border-b border-border pb-1">
+        <button
+          onClick={() => setMlTab("prediction")}
+          className={clsx(
+            "flex items-center gap-2 px-4 py-2 text-xs md:text-sm font-medium rounded-t-lg transition-all relative",
+            mlTab === "prediction"
+              ? "text-emerald-400 bg-emerald-500/10"
+              : "text-zinc-500 hover:text-zinc-300 hover:bg-zinc-800/50"
+          )}
+        >
+          <BrainCircuit className="w-4 h-4" />
+          Live Prediction
+          {mlTab === "prediction" && (
+            <motion.div layoutId="ml-tab-indicator" className="absolute bottom-0 inset-x-0 h-0.5 bg-emerald-400" />
+          )}
+        </button>
+        <button
+          onClick={() => setMlTab("metrics")}
+          className={clsx(
+            "flex items-center gap-2 px-4 py-2 text-xs md:text-sm font-medium rounded-t-lg transition-all relative",
+            mlTab === "metrics"
+              ? "text-emerald-400 bg-emerald-500/10"
+              : "text-zinc-500 hover:text-zinc-300 hover:bg-zinc-800/50"
+          )}
+        >
+          <BarChart3 className="w-4 h-4" />
+          Model Evaluation
+          {mlTab === "metrics" && (
+            <motion.div layoutId="ml-tab-indicator" className="absolute bottom-0 inset-x-0 h-0.5 bg-emerald-400" />
+          )}
+        </button>
+      </div>
+
+      {mlTab === "metrics" ? (
+        <MlMetricsDashboard mlMetrics={mlMetrics} mlMetricsError={mlMetricsError} />
+      ) : (
+        <>
+          {mlError && !isSimulating && (
+            <div className="p-5 rounded-2xl border border-red-500/40 bg-red-500/10 flex items-start gap-3">
+              <WifiOff className="w-5 h-5 text-red-400 shrink-0 mt-0.5" />
+              <div className="text-sm">
+                <h3 className="font-bold text-red-300 mb-1">ML Backend Unavailable</h3>
+                <p className="text-zinc-300 text-xs leading-relaxed">{mlError}</p>
+                <p className="text-zinc-400 text-[11px] mt-2">
+                  No heuristic fallback is substituted in ML Prediction Mode. Start the FastAPI server and ensure the trained model exists.
+                </p>
+              </div>
+            </div>
+          )}
+
+          {!isSimulating && !mlResult && !mlError && (
+            <div className="flex-1 flex flex-col items-center justify-center text-center p-8">
+              <div className="w-24 h-24 mb-6 rounded-full bg-zinc-900 border border-zinc-800 flex items-center justify-center">
+                <BrainCircuit className="w-10 h-10 text-emerald-500/70" />
+              </div>
+              <h3 className="text-lg font-medium text-white mb-2">Ready for ML Inference</h3>
+              <p className="text-sm text-zinc-400 max-w-md">
+                Select a PaySim transaction <code className="text-emerald-400">type</code> and <code className="text-emerald-400">amount</code> on the left, then click <strong className="text-white">Run ML Prediction</strong>.
+              </p>
+            </div>
+          )}
+
+          {(isSimulating || mlResult) && (
+            <div className="flex flex-col gap-6">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-6">
+                <div className="flex flex-col">
+                  <RiskMeter score={scorePercent} isSimulating={isSimulating} />
+                  {mlResult && !isSimulating && (
+                    <p className="text-[11px] text-zinc-400 text-center mt-2 font-mono">
+                      Raw Model Risk Score: {mlResult.fraud_score.toFixed(4)} (Uncalibrated)
+                    </p>
+                  )}
+                </div>
+
+                {/* ML Decision Card */}
+                {isSimulating || !mlResult ? (
+                  <div className="flex flex-col items-center justify-center p-6 border border-border bg-zinc-900/40 rounded-2xl h-[180px]">
+                    <motion.div
+                      animate={{ opacity: [0.5, 1, 0.5] }}
+                      transition={{ repeat: Infinity, duration: 1.5 }}
+                      className="flex flex-col items-center"
+                    >
+                      <ShieldAlert className="w-8 h-8 md:w-12 md:h-12 text-zinc-600 mb-4" />
+                      <p className="text-zinc-500 font-medium text-xs md:text-sm">Running Logistic Regression...</p>
+                    </motion.div>
+                  </div>
+                ) : (
+                  <div
+                    className={clsx(
+                      "flex flex-col items-center justify-center p-6 border rounded-2xl h-[180px] relative overflow-hidden",
+                      isLow
+                        ? "border-status-safe/30 bg-status-safe/5"
+                        : isMedium
+                        ? "border-status-warning/30 bg-status-warning/5"
+                        : "border-status-fraud/30 bg-status-fraud/5"
+                    )}
+                  >
+                    <h3 className="text-[10px] md:text-xs uppercase tracking-widest text-zinc-400 font-semibold mb-2">
+                      Threshold Decision ({mlResult.risk_level} RISK)
+                    </h3>
+                    <div className="flex items-center gap-2.5">
+                      {isLow ? (
+                        <CheckCircle2 className="w-7 h-7 text-status-safe" />
+                      ) : isMedium ? (
+                        <AlertTriangle className="w-7 h-7 text-status-warning" />
+                      ) : (
+                        <AlertOctagon className="w-7 h-7 text-status-fraud" />
+                      )}
+                      <span
+                        className={clsx(
+                          "text-2xl font-black tracking-tight",
+                          isLow ? "text-status-safe" : isMedium ? "text-status-warning" : "text-status-fraud"
+                        )}
+                      >
+                        {mlResult.decision}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-zinc-400 mt-3 font-mono">
+                      Model: {mlResult.model} • Class: {mlResult.prediction} ({mlResult.prediction === 1 ? "Fraud" : "Legit"})
+                    </p>
+                  </div>
+                )}
+              </div>
+
+              {mlResult && !isSimulating && (
+                <>
+                  {/* Input & Policy Summary */}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="p-4 rounded-xl bg-zinc-900/60 border border-border text-xs space-y-1.5">
+                      <span className="text-zinc-400 uppercase font-semibold tracking-wider block">Evaluated Features</span>
+                      <div className="flex justify-between text-zinc-200 font-mono">
+                        <span>type</span>
+                        <span className="text-emerald-400">{mlInput.type}</span>
+                      </div>
+                      <div className="flex justify-between text-zinc-200 font-mono">
+                        <span>amount</span>
+                        <span className="text-emerald-400">${mlInput.amount.toLocaleString()}</span>
+                      </div>
+                    </div>
+                    <div className="p-4 rounded-xl bg-zinc-900/60 border border-border text-xs space-y-1.5">
+                      <span className="text-zinc-400 uppercase font-semibold tracking-wider flex items-center gap-1.5">
+                        <Info className="w-3.5 h-3.5 text-emerald-400" /> Score & Threshold Policy
+                      </span>
+                      <p className="text-zinc-300 leading-relaxed">{mlResult.score_note}</p>
+                      <p className="text-zinc-400 leading-relaxed">{mlResult.thresholds_note}</p>
+                    </div>
+                  </div>
+
+                  {/* Gemini / Factual Fallback Explanation */}
+                  {mlResult.story && mlResult.story.length > 0 && (
+                    <div>
+                      <h3 className="text-[10px] md:text-xs font-semibold text-zinc-300 uppercase tracking-wider mb-2 flex items-center gap-2">
+                        <ScrollText className="w-3.5 h-3.5 text-emerald-400" />
+                        {mlResult.explanationSource === "gemini"
+                          ? "Gemini Explanation of ML Result"
+                          : "Factual ML Result Summary (Fallback)"}
+                      </h3>
+                      <div className="flex flex-col gap-2 p-3.5 bg-zinc-900/50 rounded-lg border border-border">
+                        {mlResult.story.map((line, idx) => (
+                          <p key={idx} className="text-xs md:text-sm text-zinc-300 flex items-start gap-2 leading-snug">
+                            <span className="text-emerald-400 mt-[2px]">▹</span>
+                            <span className="flex-1">{line}</span>
+                          </p>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+function MlMetricsDashboard({
+  mlMetrics,
+  mlMetricsError,
+}: {
+  mlMetrics: MLMetricsResponse | null;
+  mlMetricsError: string | null;
+}) {
+  if (mlMetricsError) {
+    return (
+      <div className="p-5 rounded-2xl border border-amber-500/30 bg-amber-500/10 text-xs text-zinc-200 space-y-2">
+        <p className="font-bold text-amber-300">Evaluation Metrics Unavailable</p>
+        <p>{mlMetricsError}</p>
+        <p className="text-zinc-400">
+          Run <code className="text-amber-300">python backend/train_model.py</code> after placing the PaySim CSV in <code className="text-amber-300">backend/data/</code> to generate <code className="text-amber-300">backend/metrics.json</code>.
+        </p>
+      </div>
+    );
+  }
+
+  if (!mlMetrics) {
+    return (
+      <div className="flex-1 flex items-center justify-center text-sm text-zinc-400 p-8">
+        Loading model evaluation metrics...
+      </div>
+    );
+  }
+
+  const { metrics, sample_counts, class_distribution } = mlMetrics;
+  const chartData = [
+    { name: "Accuracy", value: Number((metrics.accuracy * 100).toFixed(2)) },
+    { name: "Precision", value: Number((metrics.precision * 100).toFixed(2)) },
+    { name: "Recall", value: Number((metrics.recall * 100).toFixed(2)) },
+    { name: "F1-Score", value: Number((metrics.f1_score * 100).toFixed(2)) },
+    { name: "PR-AUC", value: Number((metrics.average_precision_pr_auc * 100).toFixed(2)) },
+  ];
+
+  return (
+    <div className="flex flex-col gap-5 text-xs">
+      <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+        {chartData.map((m) => (
+          <div key={m.name} className="p-3 rounded-xl bg-zinc-900/70 border border-border">
+            <span className="text-zinc-400 block text-[10px] uppercase tracking-wider">{m.name}</span>
+            <span className="text-lg font-bold font-mono text-white">{m.value}%</span>
+          </div>
+        ))}
+      </div>
+
+      <div className="h-[220px] w-full bg-zinc-900/50 border border-border rounded-xl p-4">
+        <ResponsiveContainer width="100%" height="100%">
+          <BarChart data={chartData}>
+            <CartesianGrid strokeDasharray="3 3" stroke="#27272a" />
+            <XAxis dataKey="name" tick={{ fill: "#a1a1aa", fontSize: 11 }} />
+            <YAxis domain={[0, 100]} tick={{ fill: "#a1a1aa", fontSize: 11 }} />
+            <Tooltip
+              contentStyle={{ backgroundColor: "#18181b", borderColor: "#27272a", color: "#fff" }}
+              formatter={(value) => [`${value}%`, "Score"]}
+            />
+            <Bar dataKey="value" fill="#10B981" radius={[6, 6, 0, 0]} />
+          </BarChart>
+        </ResponsiveContainer>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="p-4 rounded-xl bg-zinc-900/60 border border-border space-y-2">
+          <h4 className="font-semibold text-zinc-200 uppercase tracking-wider text-[11px]">
+            Confusion Matrix (Test Set: {sample_counts.test.toLocaleString()})
+          </h4>
+          <div className="grid grid-cols-2 gap-2 font-mono text-center">
+            <div className="p-2.5 rounded-lg bg-zinc-950 border border-zinc-800">
+              <span className="text-[10px] text-zinc-500 block">True Neg (TN)</span>
+              <span className="text-sm font-bold text-status-safe">{metrics.confusion_matrix.tn.toLocaleString()}</span>
+            </div>
+            <div className="p-2.5 rounded-lg bg-zinc-950 border border-zinc-800">
+              <span className="text-[10px] text-zinc-500 block">False Pos (FP)</span>
+              <span className="text-sm font-bold text-status-warning">{metrics.confusion_matrix.fp.toLocaleString()}</span>
+            </div>
+            <div className="p-2.5 rounded-lg bg-zinc-950 border border-zinc-800">
+              <span className="text-[10px] text-zinc-500 block">False Neg (FN)</span>
+              <span className="text-sm font-bold text-status-fraud">{metrics.confusion_matrix.fn.toLocaleString()}</span>
+            </div>
+            <div className="p-2.5 rounded-lg bg-zinc-950 border border-zinc-800">
+              <span className="text-[10px] text-zinc-500 block">True Pos (TP)</span>
+              <span className="text-sm font-bold text-emerald-400">{metrics.confusion_matrix.tp.toLocaleString()}</span>
+            </div>
+          </div>
+        </div>
+
+        <div className="p-4 rounded-xl bg-zinc-900/60 border border-border space-y-1.5">
+          <h4 className="font-semibold text-zinc-200 uppercase tracking-wider text-[11px]">
+            Dataset & Split Details
+          </h4>
+          <p className="text-zinc-400">Dataset: <span className="text-zinc-200 font-mono">{mlMetrics.dataset}</span></p>
+          <p className="text-zinc-400">Split: <span className="text-zinc-200">{mlMetrics.split_strategy}</span></p>
+          <p className="text-zinc-400">
+            Total Samples: <span className="text-zinc-200 font-mono">{sample_counts.total.toLocaleString()}</span>{" "}
+            (Train: {sample_counts.train.toLocaleString()} / Test: {sample_counts.test.toLocaleString()})
+          </p>
+          <p className="text-zinc-400">
+            Fraud Rate: <span className="text-emerald-400 font-mono">{(class_distribution.total_fraud_rate * 100).toFixed(3)}%</span>{" "}
+            ({class_distribution.total_fraud.toLocaleString()} fraud rows, class 1 = Fraud)
+          </p>
+          {mlMetrics.notes?.class_imbalance && (
+            <p className="text-zinc-400 pt-1 leading-relaxed">{mlMetrics.notes.class_imbalance}</p>
+          )}
+        </div>
+      </div>
+    </div>
+  );
 }

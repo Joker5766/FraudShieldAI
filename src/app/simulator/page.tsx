@@ -5,16 +5,39 @@ import { Navbar } from "@/components/layout/Navbar";
 import { LeftPanel } from "@/components/panels/LeftPanel";
 import { CenterPanel } from "@/components/panels/CenterPanel";
 import { RightPanel } from "@/components/panels/RightPanel";
-import { TransactionScenario, SimulationResult, GameMode, PolicySettings } from "@/lib/types";
+import {
+  TransactionScenario,
+  SimulationResult,
+  GameMode,
+  PolicySettings,
+  EngineMode,
+  MLTransactionInput,
+  MLPredictionResponse,
+  MLHealthResponse,
+  MLMetricsResponse,
+  MLSessionPrediction,
+} from "@/lib/types";
+import { fetchMlHealth, fetchMlMetrics, predictTransaction } from "@/lib/mlApi";
 import { ShieldCheck, Activity, X } from "lucide-react";
 import { soundEngine } from "@/lib/audio";
 
 export default function Home() {
+  const [engineMode, setEngineMode] = useState<EngineMode>("RULE_BASED");
   const [gameMode, setGameMode] = useState<GameMode>("SIMULATOR");
   const [policy, setPolicy] = useState<PolicySettings>({ strictness: 50, blockThreshold: 75, otpThreshold: 40 });
   const [bounty, setBounty] = useState<number>(0);
   const [showHeistVictory, setShowHeistVictory] = useState(false);
   const [hasSeenVictory, setHasSeenVictory] = useState(false);
+
+  // ML Prediction Mode state
+  const [mlInput, setMlInput] = useState<MLTransactionInput>({ type: "TRANSFER", amount: 50000 });
+  const [mlResult, setMlResult] = useState<MLPredictionResponse | null>(null);
+  const [mlError, setMlError] = useState<string | null>(null);
+  const [mlHealth, setMlHealth] = useState<MLHealthResponse | null>(null);
+  const [mlBackendOnline, setMlBackendOnline] = useState<boolean | null>(null);
+  const [mlMetrics, setMlMetrics] = useState<MLMetricsResponse | null>(null);
+  const [mlMetricsError, setMlMetricsError] = useState<string | null>(null);
+  const [mlSessionPredictions, setMlSessionPredictions] = useState<MLSessionPrediction[]>([]);
 
   const [scenario, setScenario] = useState<TransactionScenario>({
     id: "TXN-10293",
@@ -35,6 +58,111 @@ export default function Home() {
 
   const updateScenario = (updates: Partial<TransactionScenario>) => {
     setScenario((prev) => ({ ...prev, ...updates }));
+  };
+
+  useEffect(() => {
+    if (engineMode !== "ML_PREDICTION") return;
+    let cancelled = false;
+
+    const loadMlStatus = async () => {
+      setMlBackendOnline(null);
+      try {
+        const health = await fetchMlHealth();
+        if (!cancelled) {
+          setMlHealth(health);
+          setMlBackendOnline(true);
+        }
+      } catch {
+        if (!cancelled) {
+          setMlHealth(null);
+          setMlBackendOnline(false);
+        }
+      }
+
+      try {
+        const metrics = await fetchMlMetrics();
+        if (!cancelled) {
+          setMlMetrics(metrics);
+          setMlMetricsError(null);
+        }
+      } catch (err: any) {
+        if (!cancelled) {
+          setMlMetrics(null);
+          setMlMetricsError(err?.message || "Could not reach ML backend /metrics endpoint.");
+        }
+      }
+    };
+
+    loadMlStatus();
+    return () => {
+      cancelled = true;
+    };
+  }, [engineMode]);
+
+  const handlePredictMl = async () => {
+    soundEngine.init();
+    soundEngine.playSimulateStart();
+    setIsSimulating(true);
+    setMlError(null);
+    setMlResult(null);
+
+    try {
+      const prediction = await predictTransaction(mlInput);
+      setMlBackendOnline(true);
+
+      let story: string[] | undefined;
+      let explanationSource: "gemini" | "fallback" = "fallback";
+      try {
+        const explainRes = await fetch("/api/analyze", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            mode: "ML_PREDICTION",
+            mlInput,
+            mlPrediction: prediction,
+          }),
+        });
+        if (explainRes.ok) {
+          const explainData = await explainRes.json();
+          if (Array.isArray(explainData.story)) {
+            story = explainData.story;
+            explanationSource = explainData.explanationSource === "gemini" ? "gemini" : "fallback";
+          }
+        }
+      } catch {
+        // ML prediction still succeeds even if Gemini explanation fails
+      }
+
+      if (prediction.decision === "BLOCK") {
+        soundEngine.playBlock();
+      } else if (prediction.decision === "REVIEW") {
+        soundEngine.playWarning();
+      } else {
+        soundEngine.playSafe();
+      }
+
+      setMlResult({ ...prediction, story, explanationSource });
+      setMlSessionPredictions((prev) => [
+        {
+          id: `ML-${Date.now()}`,
+          type: mlInput.type,
+          amount: mlInput.amount,
+          fraud_score: prediction.fraud_score,
+          risk_level: prediction.risk_level,
+          decision: prediction.decision,
+          date: "Just Now",
+        },
+        ...prev,
+      ]);
+    } catch (err: any) {
+      setMlBackendOnline(false);
+      setMlError(
+        err?.message ||
+          "Failed to connect to the FastAPI ML backend. Ensure uvicorn is running."
+      );
+    } finally {
+      setIsSimulating(false);
+    }
   };
 
   const handleSimulate = async () => {
@@ -242,7 +370,14 @@ export default function Home() {
 
   return (
     <div className={`flex flex-col min-h-screen ${gameMode === "ATTACKER" ? "bg-red-950/10" : "bg-background"} transition-colors duration-1000 overflow-x-hidden relative`}>
-      <Navbar gameMode={gameMode} setGameMode={setGameMode} bounty={bounty} />
+      <Navbar
+        engineMode={engineMode}
+        setEngineMode={setEngineMode}
+        gameMode={gameMode}
+        setGameMode={setGameMode}
+        bounty={bounty}
+        mlBackendOnline={mlBackendOnline}
+      />
 
       {/* 3-Panel Main Layout */}
       <main className="flex-1 w-full max-w-[1800px] mx-auto grid grid-cols-1 lg:grid-cols-12 items-start gap-4 md:gap-6 p-4 pt-24 md:pt-28 lg:h-[calc(100vh-120px)] overflow-y-auto lg:overflow-hidden pb-20 lg:pb-6">
@@ -250,6 +385,7 @@ export default function Home() {
         {/* Left Panel: Scenario Editor (3 columns) */}
         <section className="col-span-1 lg:col-span-3 h-fit">
           <LeftPanel
+            engineMode={engineMode}
             scenario={scenario}
             setScenario={updateScenario}
             onSimulate={handleSimulate}
@@ -258,22 +394,38 @@ export default function Home() {
             policy={policy}
             setPolicy={setPolicy}
             onPlaybook={handlePlaybook}
+            mlInput={mlInput}
+            setMlInput={setMlInput}
+            onPredictMl={handlePredictMl}
           />
         </section>
 
         {/* Center Panel: Simulation Engine (6 columns) */}
         <section className="col-span-1 lg:col-span-6 relative z-10 h-fit lg:min-h-[780px]">
           <CenterPanel
+            engineMode={engineMode}
             isSimulating={isSimulating}
             scenario={scenario}
             result={result}
             gameMode={gameMode}
+            mlInput={mlInput}
+            mlResult={mlResult}
+            mlError={mlError}
+            mlMetrics={mlMetrics}
+            mlMetricsError={mlMetricsError}
           />
         </section>
 
         {/* Right Panel: Context Details (3 columns) */}
         <section className="col-span-1 lg:col-span-3 h-fit lg:h-full">
-          <RightPanel sender={scenario.sender} sessionTxns={sessionTxns[scenario.sender] || []} />
+          <RightPanel
+            engineMode={engineMode}
+            sender={scenario.sender}
+            sessionTxns={sessionTxns[scenario.sender] || []}
+            mlHealth={mlHealth}
+            mlBackendOnline={mlBackendOnline}
+            mlSessionPredictions={mlSessionPredictions}
+          />
         </section>
 
       </main>

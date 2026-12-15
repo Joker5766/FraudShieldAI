@@ -1,9 +1,10 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { Copy, RefreshCw, Hand, ShieldAlert, CreditCard, Crosshair, Settings2, Target, Zap } from "lucide-react";
-import { TransactionScenario, DeviceType, TimeOfDay, GameMode, PolicySettings } from "@/lib/types";
+import { Copy, RefreshCw, Hand, ShieldAlert, CreditCard, Crosshair, Settings2, Target, Zap, BrainCircuit, Database } from "lucide-react";
+import { TransactionScenario, DeviceType, TimeOfDay, GameMode, PolicySettings, EngineMode, MLTransactionInput, PaySimTransactionType } from "@/lib/types";
 import { LOCATIONS, SCENARIO_PRESETS, MOCK_RECEIVERS, MOCK_USERS } from "@/lib/mockData";
+import { PAYSIM_TRANSACTION_TYPES } from "@/lib/mlApi";
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
 
@@ -12,6 +13,7 @@ function cn(...inputs: ClassValue[]) {
 }
 
 interface LeftPanelProps {
+  engineMode: EngineMode;
   scenario: TransactionScenario;
   setScenario: (updates: Partial<TransactionScenario>) => void;
   onSimulate: () => void;
@@ -20,9 +22,25 @@ interface LeftPanelProps {
   policy: PolicySettings;
   setPolicy: React.Dispatch<React.SetStateAction<PolicySettings>>;
   onPlaybook: () => void;
+  mlInput: MLTransactionInput;
+  setMlInput: React.Dispatch<React.SetStateAction<MLTransactionInput>>;
+  onPredictMl: () => void;
 }
 
-export function LeftPanel({ scenario, setScenario, onSimulate, isSimulating, gameMode, policy, setPolicy, onPlaybook }: LeftPanelProps) {
+export function LeftPanel({
+  engineMode,
+  scenario,
+  setScenario,
+  onSimulate,
+  isSimulating,
+  gameMode,
+  policy,
+  setPolicy,
+  onPlaybook,
+  mlInput,
+  setMlInput,
+  onPredictMl,
+}: LeftPanelProps) {
   const [txnId, setTxnId] = useState("TXN-10293");
 
   useEffect(() => {
@@ -37,6 +55,118 @@ export function LeftPanel({ scenario, setScenario, onSimulate, isSimulating, gam
   const regenerateTxnId = () => {
     setTxnId(`TXN-${Math.floor(Math.random() * 90000) + 10000}`);
   };
+
+  if (engineMode === "ML_PREDICTION") {
+    const isAmountValid = Number.isFinite(mlInput.amount) && mlInput.amount >= 0;
+
+    return (
+      <div className="flex flex-col gap-6 h-full p-4 md:p-6 glass-card rounded-2xl overflow-y-auto">
+        <div>
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-[11px] font-semibold uppercase tracking-wider mb-3">
+            <BrainCircuit className="w-3.5 h-3.5" />
+            ML Prediction Mode
+          </div>
+          <h2 className="text-xl font-bold text-white flex items-center gap-2">
+            Model Input Payload
+          </h2>
+          <p className="text-sm text-zinc-400 mt-1">
+            Sends live transaction features to the FastAPI Logistic Regression endpoint.
+          </p>
+        </div>
+
+        <div className="bg-zinc-900/80 border border-border rounded-xl p-3.5 flex gap-3 text-xs text-zinc-300">
+          <Database className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+          <div className="leading-relaxed">
+            <span className="font-semibold text-white block mb-0.5">PaySim Synthetic Dataset Context</span>
+            Only <code className="text-emerald-400">type</code> and <code className="text-emerald-400">amount</code> are used during training and inference. Account IDs, balances, location, and device fields are excluded to prevent data leakage.
+          </div>
+        </div>
+
+        {/* Quick PaySim Sample Inputs */}
+        <div className="flex flex-col gap-2">
+          <h3 className="text-xs font-semibold text-zinc-400 uppercase tracking-wider">Quick Sample Inputs</h3>
+          <div className="grid grid-cols-1 gap-2">
+            {[
+              { label: "Routine Payment ($120)", type: "PAYMENT" as PaySimTransactionType, amount: 120 },
+              { label: "High-Value Transfer ($50,000)", type: "TRANSFER" as PaySimTransactionType, amount: 50000 },
+              { label: "Large Cash-Out ($120,000)", type: "CASH_OUT" as PaySimTransactionType, amount: 120000 },
+            ].map((sample) => (
+              <button
+                key={sample.label}
+                type="button"
+                onClick={() => setMlInput({ type: sample.type, amount: sample.amount })}
+                className="text-left px-3 py-2 rounded-lg border border-border bg-background hover:bg-zinc-800/60 hover:border-emerald-500/40 text-xs text-zinc-300 transition-colors"
+              >
+                {sample.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Actual ML Model Inputs */}
+        <div className="flex flex-col gap-4">
+          <h3 className="text-sm font-semibold text-zinc-300 uppercase tracking-wider">Supported Model Features</h3>
+
+          <label className="flex flex-col gap-1.5">
+            <span className="text-xs font-medium text-zinc-400">Transaction Type (PaySim)</span>
+            <select
+              value={mlInput.type}
+              onChange={(e) =>
+                setMlInput((prev) => ({ ...prev, type: e.target.value as PaySimTransactionType }))
+              }
+              className="bg-zinc-900 border border-border rounded-lg px-3 py-2.5 text-sm text-white focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 outline-none"
+            >
+              {PAYSIM_TRANSACTION_TYPES.map((t) => (
+                <option key={t} value={t}>
+                  {t}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="flex flex-col gap-1.5">
+            <span className="text-xs font-medium text-zinc-400">Transaction Amount (USD)</span>
+            <div className="relative">
+              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500">$</span>
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                value={Number.isNaN(mlInput.amount) ? "" : mlInput.amount}
+                onChange={(e) => {
+                  const parsed = e.target.value === "" ? NaN : Number(e.target.value);
+                  setMlInput((prev) => ({ ...prev, amount: parsed }));
+                }}
+                className="bg-zinc-900 border border-border rounded-lg pl-7 pr-3 py-2.5 text-sm text-white focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 outline-none w-full"
+              />
+            </div>
+            {!isAmountValid && (
+              <span className="text-xs text-red-400">
+                Enter a valid non-negative number.
+              </span>
+            )}
+          </label>
+        </div>
+
+        <div className="mt-auto pt-4 flex flex-col gap-3">
+          <button
+            onClick={onPredictMl}
+            disabled={isSimulating || !isAmountValid}
+            className="w-full relative group overflow-hidden rounded-xl bg-emerald-500 hover:bg-emerald-400 px-4 py-3.5 text-black font-semibold tracking-wide transition-all shadow-[0_0_20px_-5px_rgba(16,185,129,0.5)] disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            {isSimulating ? (
+              <span className="flex items-center justify-center gap-2">
+                <RefreshCw className="w-5 h-5 animate-spin" />
+                Querying ML Backend...
+              </span>
+            ) : (
+              <span>Run ML Prediction</span>
+            )}
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex flex-col gap-6 h-full p-4 md:p-6 glass-card rounded-2xl overflow-y-auto">

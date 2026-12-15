@@ -1,6 +1,7 @@
 import { useMemo, useEffect, useState } from "react";
 import { MOCK_PROFILES, MOCK_RECENT_TRANSACTIONS } from "@/lib/mockData";
-import { User, Activity, ShieldCheck, MapPin, Smartphone, CheckCircle, AlertTriangle, XCircle, Radar, Download } from "lucide-react";
+import { EngineMode, MLHealthResponse, MLSessionPrediction } from "@/lib/types";
+import { User, Activity, ShieldCheck, MapPin, Smartphone, CheckCircle, AlertTriangle, XCircle, Radar, Download, Server, Lock } from "lucide-react";
 import { CyberGlobe, ArcData, RingData } from "@/components/ui/CyberGlobe";
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
@@ -10,8 +11,12 @@ function cn(...inputs: ClassValue[]) {
 }
 
 interface RightPanelProps {
+  engineMode: EngineMode;
   sender: string;
   sessionTxns?: Array<{ id: string, amount: number, location: string, status: string, date: string }>;
+  mlHealth?: MLHealthResponse | null;
+  mlBackendOnline?: boolean | null;
+  mlSessionPredictions?: MLSessionPrediction[];
 }
 
 const LOCATIONS: Record<string, [number, number]> = {
@@ -25,7 +30,14 @@ const LOCATIONS: Record<string, [number, number]> = {
 };
 const SERVER_LOC = [37.7749, -122.4194]; // San Francisco Default HQ
 
-export function RightPanel({ sender, sessionTxns = [] }: RightPanelProps) {
+export function RightPanel({
+  engineMode,
+  sender,
+  sessionTxns = [],
+  mlHealth,
+  mlBackendOnline,
+  mlSessionPredictions = [],
+}: RightPanelProps) {
   const isCompromised = ["john doe", "attacker", "hacker", "scammer"].includes(sender.toLowerCase().trim());
 
   const profile = useMemo(() => {
@@ -122,6 +134,112 @@ export function RightPanel({ sender, sessionTxns = [] }: RightPanelProps) {
     return () => clearInterval(bgInterval);
   }, []);
   
+  if (engineMode === "ML_PREDICTION") {
+    return (
+      <div className="flex flex-col gap-6 h-full p-4 md:p-6 glass-card rounded-2xl overflow-y-auto">
+        <div>
+          <h2 className="text-xl font-bold flex items-center gap-2 text-white">
+            <Server className="w-5 h-5 text-emerald-400" />
+            ML Backend Status
+          </h2>
+          <p className="text-sm text-zinc-400 mt-1">FastAPI service & dataset feature boundaries</p>
+        </div>
+
+        <div className="p-4 rounded-xl bg-zinc-900 border border-border space-y-3 text-xs">
+          <div className="flex items-center justify-between">
+            <span className="text-zinc-400">API Connection</span>
+            <span
+              className={cn(
+                "px-2 py-0.5 rounded-full font-semibold",
+                mlBackendOnline
+                  ? "bg-emerald-500/15 text-emerald-400"
+                  : "bg-red-500/15 text-red-400"
+              )}
+            >
+              {mlBackendOnline ? "Connected" : "Unreachable"}
+            </span>
+          </div>
+          <div className="flex items-center justify-between">
+            <span className="text-zinc-400">Trained Pipeline</span>
+            <span className="font-mono text-zinc-200">
+              {mlHealth?.model_loaded ? "Loaded (Joblib)" : "Not Loaded"}
+            </span>
+          </div>
+          <div className="flex items-center justify-between">
+            <span className="text-zinc-400">Classifier</span>
+            <span className="font-mono text-zinc-200">{mlHealth?.model || "Logistic Regression"}</span>
+          </div>
+          {mlHealth?.detail && (
+            <p className="text-amber-300 bg-amber-500/10 border border-amber-500/20 rounded-lg p-2 leading-relaxed">
+              {mlHealth.detail}
+            </p>
+          )}
+        </div>
+
+        <div className="p-4 rounded-xl bg-zinc-900/60 border border-border space-y-2 text-xs">
+          <h3 className="font-semibold text-zinc-200 uppercase tracking-wider flex items-center gap-1.5">
+            <Lock className="w-3.5 h-3.5 text-emerald-400" /> Leakage Prevention
+          </h3>
+          <p className="text-zinc-400 leading-relaxed">
+            Excluded from PaySim training: <code className="text-zinc-300">nameOrig</code>, <code className="text-zinc-300">nameDest</code>, <code className="text-zinc-300">oldbalanceOrg</code>, <code className="text-zinc-300">newbalanceOrig</code>, <code className="text-zinc-300">oldbalanceDest</code>, <code className="text-zinc-300">newbalanceDest</code>, and <code className="text-zinc-300">isFlaggedFraud</code>.
+          </p>
+          <p className="text-zinc-500 leading-relaxed">
+            Location, device, and sender history are Rule-Based Mode concepts and are not used by the ML model.
+          </p>
+        </div>
+
+        <div className="mt-2">
+          <h3 className="text-sm font-semibold text-zinc-300 flex items-center gap-2 mb-3 uppercase tracking-wider">
+            <Activity className="w-4 h-4 text-emerald-400" />
+            Recent ML Predictions
+          </h3>
+          <div className="flex flex-col gap-2.5">
+            {mlSessionPredictions.map((item) => {
+              const Icon =
+                item.risk_level === "LOW"
+                  ? CheckCircle
+                  : item.risk_level === "MEDIUM"
+                  ? AlertTriangle
+                  : XCircle;
+              return (
+                <div
+                  key={item.id}
+                  className="flex justify-between items-center p-3 rounded-xl border border-border/50 bg-zinc-900/50 text-xs"
+                >
+                  <div className="flex items-center gap-2.5">
+                    <Icon
+                      className={cn(
+                        "w-4 h-4 shrink-0",
+                        item.risk_level === "LOW"
+                          ? "text-status-safe"
+                          : item.risk_level === "MEDIUM"
+                          ? "text-status-warning"
+                          : "text-status-fraud"
+                      )}
+                    />
+                    <div>
+                      <span className="font-medium text-zinc-200 block">
+                        {item.type} • ${item.amount.toLocaleString()}
+                      </span>
+                      <span className="text-[11px] text-zinc-500 font-mono">
+                        Score: {item.fraud_score.toFixed(4)} • {item.decision}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+            {mlSessionPredictions.length === 0 && (
+              <p className="text-zinc-500 text-xs italic text-center py-4">
+                No ML predictions run in this session yet.
+              </p>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="flex flex-col gap-6 h-full p-4 md:p-6 glass-card rounded-2xl overflow-y-auto">
       <div>

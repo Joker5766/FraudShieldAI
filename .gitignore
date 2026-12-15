@@ -1,5 +1,34 @@
+# Dependencies & Next.js build artifacts
 node_modules/
+.next/
+out/
 dist/
 build/
+
+# Environment & secrets
 .env
+.env.local
+.env.*.local
+
+# Logs
 *.log
+
+# TypeScript incremental build cache
+tsconfig.tsbuildinfo
+
+# Personal learning & interview prep notes
+LEARNING_GUIDE.md
+FRAUDSHIELD_INTERVIEW_CONTEXT.md
+
+# Python virtual environments & caches
+.venv/
+venv/
+backend/.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Raw datasets & trained binary artifacts
+backend/data/*.csv
+*.csv
+backend/models/*.joblib
